@@ -31166,6 +31166,15 @@ var daily_version_default = /*#__PURE__*/__nccwpck_require__.n(daily_version);
 
 const index_exec = (0,external_node_util_.promisify)(external_node_child_process_namespaceObject.execFile);
 
+async function getGitConfig(key) {
+	try {
+		const {stdout} = await index_exec('git', ['config', key]);
+		return stdout.trim();
+	} catch {
+		return '';
+	}
+}
+
 async function init() {
 	// Use ENV if it's a `push.tag` event
 	if (external_node_process_default().env.GITHUB_REF.startsWith('refs/tags/')) {
@@ -31204,19 +31213,19 @@ async function init() {
 	setOutput('version', version);
 	exportVariable('DAILY_VERSION', version);
 
-	// Ensure that the git user is set
-	const hasEmail = await index_exec('git', ['config', 'user.email']).catch(_ => false);
-	if (!hasEmail) {
-		await index_exec('git', [
-			'config',
-			'user.email',
-			'actions@users.noreply.github.com',
-		]);
-		await index_exec('git', ['config', 'user.name', 'daily-version-action']);
-	}
+	// Ensure that the git user is set for this tag without persisting it in git config
+	const email = external_node_process_default().env.GIT_COMMITTER_EMAIL?.trim()
+		|| external_node_process_default().env.EMAIL?.trim()
+		|| await getGitConfig('user.email');
+	const name = external_node_process_default().env.GIT_COMMITTER_NAME?.trim()
+		|| await getGitConfig('user.name');
+	const gitUserArgs = [
+		...(email ? [] : ['-c', 'user.email=actions@users.noreply.github.com']),
+		...(name ? [] : ['-c', 'user.name=daily-version-action']),
+	];
 
 	// Create tag and push it
-	await index_exec('git', ['tag', version, '-m', version]);
+	await index_exec('git', [...gitUserArgs, 'tag', version, '-m', version]);
 	await index_exec('git', ['push', 'origin', version]);
 	setOutput('created', 'yes');
 	exportVariable('DAILY_VERSION_CREATED', 'yes');
